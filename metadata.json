@@ -1,0 +1,8 @@
+{
+  "name": "TimeGiG",
+  "description": "A gig worker platform for tracking time and managing referrals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
