@@ -74,7 +74,9 @@ export function Chat({
         .or(`sender_id.eq.${currentUser.id},recipient_id.eq.${currentUser.id}`)
         .order('created_at', { ascending: true });
 
-      if (data && !error) {
+      if (error) throw error;
+      
+      if (data) {
         const mappedMessages: Message[] = data.map((m: any) => ({
           id: m.id,
           senderId: m.sender_id,
@@ -87,8 +89,9 @@ export function Chat({
         }));
         setMessages(mappedMessages);
       }
-    } catch (err) {
-      console.error('Error fetching messages:', err);
+    } catch (err: any) {
+      console.error('Error fetching messages:', err.message || err);
+      // alert('Failed to fetch messages: ' + (err.message || 'Unknown error'));
     }
   };
 
@@ -237,49 +240,56 @@ export function Chat({
 
   const sendMessage = async (text: string, image?: string) => {
     if (!text.trim() && !image) return;
-    if (editingMessageId) {
-      const { error } = await supabase
-        .from('messages')
-        .update({ text })
-        .eq('id', editingMessageId);
-      
-      if (!error) {
+    try {
+      if (editingMessageId) {
+        const { error } = await supabase
+          .from('messages')
+          .update({ text })
+          .eq('id', editingMessageId);
+        
+        if (error) throw error;
+        
         setMessages(messages.map(m => m.id === editingMessageId ? {...m, text} : m));
-      }
-      setEditingMessageId(null);
-    } else {
-      const recipientId = selectedContact?.id || 'support';
-      const newMessage = {
-        sender_id: currentUser.id,
-        recipient_id: recipientId,
-        text,
-        image,
-        read: false,
-        reaction: null
-      };
-
-      const { data, error } = await supabase
-        .from('messages')
-        .insert(newMessage)
-        .select()
-        .single();
-
-      if (data && !error) {
-        const mappedMessage: Message = {
-          id: data.id,
-          senderId: data.sender_id,
-          recipientId: data.recipient_id,
-          text: data.text,
-          image: data.image,
-          reaction: data.reaction,
-          read: data.read,
-          created_at: data.created_at
+        setEditingMessageId(null);
+      } else {
+        const recipientId = selectedContact?.id || 'support';
+        const newMessage = {
+          sender_id: currentUser.id,
+          recipient_id: recipientId,
+          text,
+          image,
+          read: false,
+          reaction: null
         };
-        setMessages([...messages, mappedMessage]);
+
+        const { data, error } = await supabase
+          .from('messages')
+          .insert(newMessage)
+          .select()
+          .single();
+
+        if (error) throw error;
+
+        if (data) {
+          const mappedMessage: Message = {
+            id: data.id,
+            senderId: data.sender_id,
+            recipientId: data.recipient_id,
+            text: data.text,
+            image: data.image,
+            reaction: data.reaction,
+            read: data.read,
+            created_at: data.created_at
+          };
+          setMessages([...messages, mappedMessage]);
+        }
       }
+      setInput('');
+      setIsEmojiPickerOpen(false);
+    } catch (err: any) {
+      console.error('Error sending message:', err.message || err);
+      // alert('Failed to send message: ' + (err.message || 'Unknown error'));
     }
-    setInput('');
-    setIsEmojiPickerOpen(false);
   };
 
   const filteredMessages = messages.filter(m => {

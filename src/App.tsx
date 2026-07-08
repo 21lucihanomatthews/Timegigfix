@@ -332,70 +332,73 @@ export default function App() {
   }, []);
 
   const fetchUserProfile = async (userId: string) => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', userId)
-      .single();
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .single();
 
-    if (error) {
-      if (error.code === 'PGRST116') {
-        // Profile doesn't exist, create it
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const { error: insertError } = await supabase.from('profiles').insert({
-            id: user.id,
-            email: user.email,
-            coin_balance: 0,
-            referral_profit: 0,
-            referred_count: 0,
-            has_topped_up: false,
-            is_under_review: false,
-            is_enabled: true,
-            is_admin: user.email?.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase()
-          });
-          if (!insertError) {
-            // Retry fetch or just set defaults
-            setCoinBalance(0);
-            setReferralProfit(0);
-            setReferredCount(0);
-            setIsUnderReview(false);
-            setIsEnabled(true);
-            return;
-          } else {
-            console.error('Error creating missing profile:', insertError);
+      if (error) {
+        if (error.code === 'PGRST116') {
+          // Profile doesn't exist, create it
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            const { error: insertError } = await supabase.from('profiles').insert({
+              id: user.id,
+              email: user.email,
+              coin_balance: 0,
+              referral_profit: 0,
+              referred_count: 0,
+              has_topped_up: false,
+              is_under_review: false,
+              is_enabled: true,
+              is_admin: user.email?.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase()
+            });
+            if (!insertError) {
+              setCoinBalance(0);
+              setReferralProfit(0);
+              setReferredCount(0);
+              setIsUnderReview(false);
+              setIsEnabled(true);
+              return;
+            } else {
+              console.error('Error creating missing profile:', insertError.message);
+            }
           }
+        } else {
+          console.error('Error fetching profile:', error.message);
         }
-      } else {
-        console.error('Error fetching profile:', error);
+        return;
       }
-      return;
-    }
 
-    if (data) {
-      setCoinBalance(data.coin_balance ?? 2500);
-      setReferralProfit(data.referral_profit ?? 0);
-      setReferredCount(data.referred_count ?? 0);
-      setHasToppedUp(data.has_topped_up ?? false);
-      setPersonalRef(data.personal_ref ?? null);
-      setIsUnderReview(data.is_under_review ?? false);
-      setUserAvatar(data.user_avatar ?? null);
-      if (data.bank_details) setBankDetails(data.bank_details);
-      setHasBankDetails(data.has_bank_details ?? false);
-      setWalletTransactions(data.wallet_transactions ?? []);
-      setIsEnabled(data.is_enabled ?? true);
-      setShowReferralPopup(data.show_referral_popup ?? false);
+      if (data) {
+        setCoinBalance(data.coin_balance ?? 2500);
+        setReferralProfit(data.referral_profit ?? 0);
+        setReferredCount(data.referred_count ?? 0);
+        setHasToppedUp(data.has_topped_up ?? false);
+        setPersonalRef(data.personal_ref ?? null);
+        setIsUnderReview(data.is_under_review ?? false);
+        setUserAvatar(data.user_avatar ?? null);
+        if (data.bank_details) setBankDetails(data.bank_details);
+        setHasBankDetails(data.has_bank_details ?? false);
+        setWalletTransactions(data.wallet_transactions ?? []);
+        setIsEnabled(data.is_enabled ?? true);
+        setShowReferralPopup(data.show_referral_popup ?? false);
 
-      // Load personal details
-      setFirstName(data.first_name || '');
-      setMiddleName(data.middle_name || '');
-      setSurname(data.surname || '');
-      setUserAddress(data.address || '');
-      setSelectedProvince(data.province || '');
-      setSelectedLocation(data.location || '');
-      
-      const isComplete = !!(data.first_name && data.surname && data.address && data.province && data.location);
-      setIsProfileComplete(isComplete);
+        // Load personal details
+        setFirstName(data.first_name || '');
+        setMiddleName(data.middle_name || '');
+        setSurname(data.surname || '');
+        setUserAddress(data.address || '');
+        setSelectedProvince(data.province || '');
+        setSelectedLocation(data.location || '');
+        
+        const isComplete = !!(data.first_name && data.surname && data.address && data.province && data.location);
+        setIsProfileComplete(isComplete);
+      }
+    } catch (err: any) {
+      console.error('Error fetching user profile:', err.message || err);
     }
   };
 
@@ -3208,7 +3211,7 @@ export default function App() {
       </main>
 
       {/* Bottom Menu */}
-      {!viewingPop && (
+      {!viewingPop && activeTab !== 'chat' && (
         <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50 pb-safe shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
           <div className="flex justify-around items-center px-2 sm:px-6 max-w-md mx-auto h-16">
             <button 
