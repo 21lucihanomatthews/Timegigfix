@@ -66,9 +66,7 @@ export default function App() {
   const [isProfileUpdating, setIsProfileUpdating] = useState(false);
 
   React.useEffect(() => {
-    if (currentUser && !isProfileComplete && activeTab !== 'profile' && !showCongratulations) {
-      setActiveTab('profile');
-    }
+    // Removed automatic redirection to profile tab
   }, [currentUser, isProfileComplete, activeTab, showCongratulations]);
 
   // Onboarding Walkthrough Tour State
@@ -330,7 +328,7 @@ export default function App() {
             has_topped_up: false,
             is_under_review: false,
             is_enabled: true,
-            is_admin: user.email?.toLowerCase() === '21lucihanomatthews@gmail.com'
+            is_admin: user.email?.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase()
           });
           if (!insertError) {
             // Retry fetch or just set defaults
@@ -563,7 +561,7 @@ export default function App() {
       return;
     }
 
-    if (emailInput.toLowerCase() === '21lucihanomatthews@gmail.com' && passwordInput !== 'Admin@777') {
+    if (emailInput.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase() && passwordInput !== 'Admin@777') {
       addNotification("Incorrect secret password for admin registration.", "error");
       return;
     }
@@ -591,7 +589,7 @@ export default function App() {
         has_topped_up: false,
         is_under_review: false,
         is_enabled: true,
-        is_admin: emailInput.toLowerCase() === '21lucihanomatthews@gmail.com'
+        is_admin: emailInput.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase()
       });
 
       if (profileError) {
@@ -623,9 +621,10 @@ export default function App() {
     setSelectedLocation('');
     setIsProfileComplete(false);
 
-    // Redirect to profile to complete setup
-    setActiveTab('profile');
-    addNotification("Account created! Please complete your profile details.", "success");
+    // Redirect to gigs
+    setActiveTab('gigs');
+    addNotification("Account created! Welcome to the marketplace.", "success");
+    addNotification("Note: Please complete your profile details later in the Profile tab.", "info");
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -642,7 +641,7 @@ export default function App() {
     });
 
     if (error) {
-      if (emailInput.toLowerCase() === '21lucihanomatthews@gmail.com' && (error.message.includes('Invalid login credentials') || error.message.includes('Email not confirmed'))) {
+      if (emailInput.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase() && (error.message.includes('Invalid login credentials') || error.message.includes('Email not confirmed'))) {
         addNotification("Admin account not found. Please register first with your secret password.", "error");
       } else {
         addNotification(error.message, "error");
@@ -652,9 +651,10 @@ export default function App() {
     }
 
     if (data.user) {
-      setCurrentUser({ email: data.user.email || '' });
+      setCurrentUser({ email: data.user.email || '', id: data.user.id });
       addNotification("Logged in successfully! Welcome back.", "success");
       fetchUserProfile(data.user.id);
+      setActiveTab('gigs');
     }
     
     setIsUploading(false);
@@ -1026,13 +1026,13 @@ export default function App() {
                   placeholder="name@example.com"
                   className="w-full mt-1 px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm"
                 />
-                {authTab === 'login' && emailInput.toLowerCase() === '21lucihanomatthews@gmail.com' && (
+                {authTab === 'login' && emailInput.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase() && (
                   <p className="mt-1 text-[10px] text-indigo-600 font-bold flex items-center">
                     <ShieldAlert className="w-3 h-3 mr-1" />
                     Admin: Remember to register first if you haven't yet!
                   </p>
                 )}
-                {authTab === 'register' && emailInput.toLowerCase() === '21lucihanomatthews@gmail.com' && (
+                {authTab === 'register' && emailInput.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase() && (
                   <p className="mt-1 text-[10px] text-indigo-600 font-bold flex items-center">
                     <ShieldAlert className="w-3 h-3 mr-1" />
                     Admin: Use the secret password to register.
@@ -1214,7 +1214,7 @@ export default function App() {
                 <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border-2 border-white"></span>
               )}
             </button>
-            {currentUser?.email === '21lucihanomatthews@gmail.com' && (
+            {currentUser?.email === (import.meta.env.VITE_ADMIN_EMAIL || '21lucihanomatthews@gmail.com').toLowerCase() && (
               <button 
                 onClick={() => setIsAdminView(!isAdminView)}
                 className={`flex items-center space-x-1 p-2 rounded-full transition-colors ml-2 ${isAdminView ? 'bg-indigo-600 text-white shadow-md' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
@@ -2899,20 +2899,22 @@ export default function App() {
                         <input 
                           type="text" 
                           required
+                          readOnly={isProfileComplete}
                           value={firstName}
                           onChange={(e) => setFirstName(e.target.value)}
                           placeholder="Your first name"
-                          className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                          className={`w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${isProfileComplete ? 'opacity-70 cursor-not-allowed' : ''}`}
                         />
                       </div>
                       <div className="space-y-1">
                         <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">Middle Name (Optional)</label>
                         <input 
                           type="text" 
+                          readOnly={isProfileComplete}
                           value={middleName}
                           onChange={(e) => setMiddleName(e.target.value)}
                           placeholder="Your middle name"
-                          className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                          className={`w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${isProfileComplete ? 'opacity-70 cursor-not-allowed' : ''}`}
                         />
                       </div>
                     </div>
@@ -2921,10 +2923,11 @@ export default function App() {
                       <input 
                         type="text" 
                         required
+                        readOnly={isProfileComplete}
                         value={surname}
                         onChange={(e) => setSurname(e.target.value)}
                         placeholder="Your surname"
-                        className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                        className={`w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${isProfileComplete ? 'opacity-70 cursor-not-allowed' : ''}`}
                       />
                     </div>
                     <div className="space-y-1">
@@ -2932,10 +2935,11 @@ export default function App() {
                       <input 
                         type="text" 
                         required
+                        readOnly={isProfileComplete}
                         value={userAddress}
                         onChange={(e) => setUserAddress(e.target.value)}
                         placeholder="Street, Suburb, City"
-                        className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                        className={`w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${isProfileComplete ? 'opacity-70 cursor-not-allowed' : ''}`}
                       />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2943,12 +2947,13 @@ export default function App() {
                         <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">Province</label>
                         <select 
                           required
+                          disabled={isProfileComplete}
                           value={selectedProvince}
                           onChange={(e) => {
                             setSelectedProvince(e.target.value);
                             setSelectedLocation('');
                           }}
-                          className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
+                          className={`w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all ${isProfileComplete ? 'opacity-70 cursor-not-allowed' : ''}`}
                         >
                           <option value="">Select Province</option>
                           {provinces.map(p => (
@@ -2960,10 +2965,10 @@ export default function App() {
                         <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">Location / City</label>
                         <select 
                           required
-                          disabled={!selectedProvince}
+                          disabled={isProfileComplete || !selectedProvince}
                           value={selectedLocation}
                           onChange={(e) => setSelectedLocation(e.target.value)}
-                          className="w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all disabled:opacity-50"
+                          className={`w-full px-4 py-3 bg-gray-50 border border-gray-100 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition-all disabled:opacity-50 ${isProfileComplete ? 'opacity-70 cursor-not-allowed' : ''}`}
                         >
                           <option value="">Select City</option>
                           {selectedProvince && locationsByProvince[selectedProvince]?.map(l => (
@@ -2972,13 +2977,19 @@ export default function App() {
                         </select>
                       </div>
                     </div>
-                    <button
-                      type="submit"
-                      disabled={isProfileUpdating}
-                      className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg hover:bg-indigo-700 active:scale-[0.98] transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
-                    >
-                      {isProfileUpdating ? "Saving..." : "Submit Profile Details"}
-                    </button>
+                    {!isProfileComplete ? (
+                      <button
+                        type="submit"
+                        disabled={isProfileUpdating}
+                        className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg hover:bg-indigo-700 active:scale-[0.98] transition-all flex items-center justify-center space-x-2 disabled:opacity-50"
+                      >
+                        {isProfileUpdating ? "Saving..." : "Submit Profile Details"}
+                      </button>
+                    ) : (
+                      <div className="bg-green-50 text-green-700 p-3 rounded-xl border border-green-100 text-center text-xs font-bold">
+                        Profile details locked. Contact support to update.
+                      </div>
+                    )}
                   </form>
                 </div>
 

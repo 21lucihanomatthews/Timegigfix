@@ -637,14 +637,12 @@ export function Chat({
               <div className="space-y-3">
                 {users.filter(u => 
                   u.id !== currentUser.id && 
-                  u.name.toLowerCase() !== '21lucihanomatthews' &&
                   !friends.some(f => f.id === u.id) && 
                   u.name.toLowerCase().includes(searchQuery.toLowerCase())
                 ).length > 0 ? (
                   users
                     .filter(u => 
                       u.id !== currentUser.id && 
-                      u.name.toLowerCase() !== '21lucihanomatthews' &&
                       !friends.some(f => f.id === u.id) && 
                       u.name.toLowerCase().includes(searchQuery.toLowerCase())
                     )

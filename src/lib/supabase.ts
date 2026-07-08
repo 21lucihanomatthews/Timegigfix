@@ -42,5 +42,32 @@ if (!supabaseUrl || !supabaseAnonKey) {
  * create policy "Users can view own profile" on profiles for select using (auth.uid() = id);
  * create policy "Users can update own profile" on profiles for update using (auth.uid() = id);
  * create policy "Users can insert own profile" on profiles for insert with check (auth.uid() = id);
+ * 
+ * -- Messages Table
+ * create table messages (
+ *   id uuid default gen_random_uuid() primary key,
+ *   sender_id uuid references auth.users not null,
+ *   recipient_id uuid references auth.users not null,
+ *   text text,
+ *   image text,
+ *   reaction text,
+ *   read boolean default false,
+ *   created_at timestamp with time zone default now()
+ * );
+ * 
+ * -- Messages RLS
+ * alter table messages enable row level security;
+ * 
+ * create policy "Users can view their own messages" on messages
+ *   for select using (auth.uid() = sender_id or auth.uid() = recipient_id);
+ * 
+ * create policy "Users can insert their own messages" on messages
+ *   for insert with check (auth.uid() = sender_id);
+ * 
+ * create policy "Users can update their own received messages (for marking as read/reactions)" on messages
+ *   for update using (auth.uid() = recipient_id or auth.uid() = sender_id);
+ * 
+ * create policy "Users can delete their own messages" on messages
+ *   for delete using (auth.uid() = sender_id);
  */
 export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '');
