@@ -33,7 +33,8 @@ export function GigList({ gigs, onApply, onSelect, currentUserId, currentDisplay
       </div>
       <div className="grid grid-cols-2 gap-4">
         {filteredGigs.map(gig => {
-          const isOwner = gig.creatorId === currentUserId || gig.creator === currentDisplayName;
+          const isOwner = gig.creatorId === currentUserId || 
+                         (gig.creator && currentDisplayName && gig.creator.toLowerCase() === currentDisplayName.toLowerCase());
           return (
             <div key={gig.id} onClick={() => onSelect(gig)} className="bg-white rounded-2xl shadow-sm overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow">
               {gig.images.length > 0 && (

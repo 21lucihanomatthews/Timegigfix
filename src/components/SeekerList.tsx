@@ -33,7 +33,8 @@ export function SeekerList({ seekers, onContact, onSelect, currentUserId, curren
       </div>
       <div className="grid grid-cols-2 gap-4">
         {filteredSeekers.map(seeker => {
-          const isOwner = seeker.creatorId === currentUserId || seeker.creator === currentDisplayName;
+          const isOwner = seeker.creatorId === currentUserId || 
+                         (seeker.creator && currentDisplayName && seeker.creator.toLowerCase() === currentDisplayName.toLowerCase());
           return (
             <div key={seeker.id} onClick={() => onSelect(seeker)} className="bg-white rounded-2xl shadow-sm overflow-hidden flex flex-col cursor-pointer hover:shadow-md transition-shadow">
               {seeker.images.length > 0 && (

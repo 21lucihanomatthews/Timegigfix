@@ -47,6 +47,22 @@ export default function App() {
     const saved = localStorage.getItem('gigworker_logged_in_user');
     return saved ? JSON.parse(saved) : null;
   });
+
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        const user = { email: session.user.email || '', id: session.user.id };
+        setCurrentUser(user);
+        localStorage.setItem('gigworker_logged_in_user', JSON.stringify(user));
+        fetchUserProfile(session.user.id);
+      } else {
+        setCurrentUser(null);
+        localStorage.removeItem('gigworker_logged_in_user');
+      }
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
   const [authTab, setAuthTab] = useState<'register' | 'login'>('register');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -120,7 +136,7 @@ export default function App() {
     setIsEditingGig(false);
   };
 
-  const currentDisplayName = firstName && surname ? `${firstName} ${surname}` : userName;
+  const currentDisplayName = (firstName && surname ? `${firstName} ${surname}` : userName).trim();
 
   const handleApply = (gigId: string) => {
     if (!isEnabled) {
@@ -130,7 +146,11 @@ export default function App() {
     const gig = gigs.find(g => g.id === gigId);
     if (!gig) return;
 
-    if (gig.creatorId === currentUser?.id || gig.creator === currentDisplayName) {
+    const isGigOwner = gig.creatorId === currentUser?.id || 
+                     gig.creator.toLowerCase() === currentDisplayName.toLowerCase() ||
+                     gig.creator.toLowerCase() === userName.toLowerCase();
+
+    if (isGigOwner) {
       addNotification("⚠️ You cannot apply for your own gig!", "error");
       return;
     }
@@ -186,7 +206,11 @@ export default function App() {
     const seeker = seekers.find(s => s.id === seekerId);
     if (!seeker) return;
 
-    if (seeker.creatorId === currentUser?.id || seeker.creator === currentDisplayName) {
+    const isSeekerOwner = seeker.creatorId === currentUser?.id || 
+                        seeker.creator.toLowerCase() === currentDisplayName.toLowerCase() ||
+                        seeker.creator.toLowerCase() === userName.toLowerCase();
+
+    if (isSeekerOwner) {
       addNotification("⚠️ You cannot hire yourself!", "error");
       return;
     }
@@ -1360,7 +1384,7 @@ export default function App() {
       </AnimatePresence>
 
       {/* Main Content Area */}
-      <main className={`flex flex-col flex-1 ${activeTab === 'chat' || activeTab === 'referrals' ? 'overflow-hidden' : 'overflow-y-auto p-4 sm:p-6'}`}>
+      <main className={`flex flex-col flex-1 pb-20 ${activeTab === 'chat' || activeTab === 'referrals' ? 'overflow-hidden' : 'overflow-y-auto p-4 sm:p-6'}`}>
         <div className={`${activeTab === 'chat' || activeTab === 'referrals' ? 'h-full flex flex-col' : 'max-w-xl mx-auto w-full'}`}>
           <AnimatePresence mode="wait">
             {isAdminView ? (
@@ -2738,7 +2762,9 @@ export default function App() {
                       onClose={() => setSelectedGig(null)}
                       onEdit={() => setIsEditingGig(true)}
                       onDelete={() => deleteGig(selectedGig.id)}
-                      isCreator={selectedGig.creatorId === currentUser?.id || selectedGig.creator === currentDisplayName}
+                      isCreator={selectedGig.creatorId === currentUser?.id || 
+                                 (selectedGig.creator && currentDisplayName && selectedGig.creator.toLowerCase() === currentDisplayName.toLowerCase()) ||
+                                 (selectedGig.creator && userName && selectedGig.creator.toLowerCase() === userName.toLowerCase())}
                       onApply={handleApply}
                     />
                   )}
@@ -2800,7 +2826,9 @@ export default function App() {
                       onClose={() => setSelectedSeeker(null)}
                       onEdit={() => setIsEditingSeeker(true)}
                       onDelete={() => deleteSeeker(selectedSeeker.id)}
-                      isCreator={selectedSeeker.creatorId === currentUser?.id || selectedSeeker.creator === currentDisplayName}
+                      isCreator={selectedSeeker.creatorId === currentUser?.id || 
+                                 (selectedSeeker.creator && currentDisplayName && selectedSeeker.creator.toLowerCase() === currentDisplayName.toLowerCase()) ||
+                                 (selectedSeeker.creator && userName && selectedSeeker.creator.toLowerCase() === userName.toLowerCase())}
                       onContact={handleContactSeeker}
                     />
                   )}
@@ -3180,9 +3208,9 @@ export default function App() {
       </main>
 
       {/* Bottom Menu */}
-      {!viewingPop && activeTab !== 'chat' && activeTab !== 'referrals' && (
-        <nav className="bg-white border-t border-gray-200 shrink-0 pb-safe">
-          <div className="flex justify-around items-center px-2 sm:px-6 max-w-md mx-auto">
+      {!viewingPop && (
+        <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50 pb-safe shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+          <div className="flex justify-around items-center px-2 sm:px-6 max-w-md mx-auto h-16">
             <button 
               onClick={() => setActiveTab('gigs')}
               className={`flex flex-col items-center justify-center w-full py-3 space-y-1 ${activeTab === 'gigs' ? 'text-indigo-600' : 'text-gray-500 hover:text-gray-900'}`}
