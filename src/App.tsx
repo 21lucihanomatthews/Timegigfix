@@ -122,6 +122,8 @@ export default function App() {
     setIsEditingGig(false);
   };
 
+  const currentDisplayName = firstName && surname ? `${firstName} ${surname}` : userName;
+
   const handleApply = (gigId: string) => {
     if (!isEnabled) {
       addNotification("⚠️ Your account is disabled. Enable it in your Profile to apply for gigs.", "error");
@@ -130,10 +132,15 @@ export default function App() {
     const gig = gigs.find(g => g.id === gigId);
     if (!gig) return;
 
-    if (!gig.applicants.includes('user')) {
+    if (gig.creatorId === currentUser?.id || gig.creator === currentDisplayName) {
+      addNotification("⚠️ You cannot apply for your own gig!", "error");
+      return;
+    }
+
+    if (!gig.applicants.includes(currentUser?.id || 'user')) {
       const updatedGig = {
         ...gig,
-        applicants: [...gig.applicants, 'user']
+        applicants: [...gig.applicants, currentUser?.id || 'user']
       };
       setGigs(prev => prev.map(g => g.id === gigId ? updatedGig : g));
       if (selectedGig && selectedGig.id === gigId) {
@@ -141,10 +148,10 @@ export default function App() {
       }
     }
 
-    let creatorUser = users.find(u => u.name.toLowerCase() === gig.creator.toLowerCase() || u.id === gig.creator);
+    let creatorUser = users.find(u => u.id === gig.creatorId || u.name.toLowerCase() === gig.creator.toLowerCase());
     if (!creatorUser) {
       creatorUser = {
-        id: gig.creator.toLowerCase().replace(/\s+/g, '_'),
+        id: gig.creatorId,
         name: gig.creator,
         avatar: gig.creatorAvatar,
         bio: `Owner of the gig: ${gig.title}`
@@ -181,10 +188,15 @@ export default function App() {
     const seeker = seekers.find(s => s.id === seekerId);
     if (!seeker) return;
 
-    if (!seeker.offers.includes('user')) {
+    if (seeker.creatorId === currentUser?.id || seeker.creator === currentDisplayName) {
+      addNotification("⚠️ You cannot hire yourself!", "error");
+      return;
+    }
+
+    if (!seeker.offers.includes(currentUser?.id || 'user')) {
       const updatedSeeker = {
         ...seeker,
-        offers: [...seeker.offers, 'user']
+        offers: [...seeker.offers, currentUser?.id || 'user']
       };
       setSeekers(prev => prev.map(s => s.id === seekerId ? updatedSeeker : s));
       if (selectedSeeker && selectedSeeker.id === seekerId) {
@@ -192,10 +204,10 @@ export default function App() {
       }
     }
 
-    let creatorUser = users.find(u => u.name.toLowerCase() === seeker.creator.toLowerCase() || u.id === seeker.creator);
+    let creatorUser = users.find(u => u.id === seeker.creatorId || u.name.toLowerCase() === seeker.creator.toLowerCase());
     if (!creatorUser) {
       creatorUser = {
-        id: seeker.creator.toLowerCase().replace(/\s+/g, '_'),
+        id: seeker.creatorId,
         name: seeker.creator,
         avatar: seeker.creatorAvatar,
         bio: seeker.title
@@ -2711,9 +2723,11 @@ export default function App() {
                       </button>
                     </div>
                     <GigList 
-                      gigs={gigs.filter(g => userName === '21lucihanomatthews' || g.creator !== '21lucihanomatthews')} 
+                      gigs={gigs} 
                       onApply={handleApply}
                       onSelect={(gig) => setSelectedGig(gig)}
+                      currentUserId={currentUser?.id}
+                      currentDisplayName={currentDisplayName}
                     />
                   </>
                 )}
@@ -2724,7 +2738,7 @@ export default function App() {
                       onClose={() => setSelectedGig(null)}
                       onEdit={() => setIsEditingGig(true)}
                       onDelete={() => deleteGig(selectedGig.id)}
-                      isCreator={selectedGig.creator === userName}
+                      isCreator={selectedGig.creatorId === currentUser?.id || selectedGig.creator === currentDisplayName}
                       onApply={handleApply}
                     />
                   )}
@@ -2771,9 +2785,11 @@ export default function App() {
                       </button>
                     </div>
                     <SeekerList 
-                      seekers={seekers.filter(s => userName === '21lucihanomatthews' || s.creator !== '21lucihanomatthews')} 
+                      seekers={seekers} 
                       onContact={handleContactSeeker}
                       onSelect={(seeker) => setSelectedSeeker(seeker)}
+                      currentUserId={currentUser?.id}
+                      currentDisplayName={currentDisplayName}
                     />
                   </>
                 )}
@@ -2784,7 +2800,7 @@ export default function App() {
                       onClose={() => setSelectedSeeker(null)}
                       onEdit={() => setIsEditingSeeker(true)}
                       onDelete={() => deleteSeeker(selectedSeeker.id)}
-                      isCreator={selectedSeeker.creator === userName}
+                      isCreator={selectedSeeker.creatorId === currentUser?.id || selectedSeeker.creator === currentDisplayName}
                       onContact={handleContactSeeker}
                     />
                   )}
@@ -2801,7 +2817,7 @@ export default function App() {
                 <Chat 
                   onBack={() => setActiveTab('gigs')} 
                   friends={friends} 
-                  users={users.filter(u => userName === '21lucihanomatthews' || u.name.toLowerCase() !== '21lucihanomatthews')} 
+                  users={users.filter(u => u.id !== currentUser?.id)} 
                   requests={requests} 
                   addFriend={addFriend} 
                   acceptRequest={acceptRequest} 
@@ -2809,7 +2825,7 @@ export default function App() {
                   deleteFriend={deleteFriend}
                   currentUser={{
                     id: currentUser?.id || 'user',
-                    name: firstName && surname ? `${firstName} ${surname}` : userName,
+                    name: currentDisplayName,
                     avatar: userAvatar || `https://api.dicebear.com/7.x/adventurer/svg?seed=${currentUser?.id || 'user'}`,
                     bio: ''
                   }}

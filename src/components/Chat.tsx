@@ -1,18 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Send, User as UserIcon, Smile, X, ArrowLeft, Image as ImageIcon, Search, Users, UserPlus, UserCheck, Eye, Trash2, MessageSquare, Check, ShieldAlert, Sparkles, AlertCircle, Clock } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { UserProfileModal } from './UserProfileModal';
 import { User, FriendRequest } from '../types';
+import { supabase } from '../lib/supabase';
 
 interface Message {
   id: string;
   senderId: string;
-  sender: User;
+  sender?: User;
   text: string;
   image?: string;
   reaction?: string;
-  recipientId?: string;
-  read?: boolean;
+  recipientId: string;
+  read: boolean;
+  created_at?: string;
 }
 
 const SUPPORT_USER: User = { id: 'support', name: 'Support', avatar: 'https://i.pravatar.cc/150?u=support', bio: 'I am here to help you with anything you need.' };
@@ -47,16 +49,14 @@ export function Chat({
   onClearInitialContact?: () => void,
   soundEnabled?: boolean
 }) {
-  const [messages, setMessages] = useState<Message[]>([
-    { id: '1', senderId: 'support', sender: SUPPORT_USER, text: 'Hello! How can I help you today?', read: false },
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [blockedUsers, setBlockedUsers] = useState<string[]>([]);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
   const [actionMenu, setActionMenu] = useState<{messageId: string, x: number, y: number} | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
-  const pressTimer = React.useRef<NodeJS.Timeout | null>(null);
+  const pressTimer = useRef<NodeJS.Timeout | null>(null);
   const [selectedContact, setSelectedContact] = useState<User | null>(null);
   
   const [activeTab, setActiveTab] = useState<'friends' | 'requests' | 'discover'>('friends');
@@ -64,44 +64,127 @@ export function Chat({
 
   const contacts = friends;
 
-  React.useEffect(() => {
+  // Fetch messages from Supabase
+  const fetchMessages = async () => {
+    if (!currentUser) return;
+    try {
+      const { data, error } = await supabase
+        .from('messages')
+        .select('*')
+        .or(`sender_id.eq.${currentUser.id},recipient_id.eq.${currentUser.id}`)
+        .order('created_at', { ascending: true });
+
+      if (data && !error) {
+        const mappedMessages: Message[] = data.map((m: any) => ({
+          id: m.id,
+          senderId: m.sender_id,
+          recipientId: m.recipient_id,
+          text: m.text,
+          image: m.image,
+          reaction: m.reaction,
+          read: m.read,
+          created_at: m.created_at
+        }));
+        setMessages(mappedMessages);
+      }
+    } catch (err) {
+      console.error('Error fetching messages:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchMessages();
+
+    // Subscribe to new messages
+    const channel = supabase
+      .channel('public:messages')
+      .on('postgres_changes', { 
+        event: 'INSERT', 
+        schema: 'public', 
+        table: 'messages',
+        filter: `recipient_id=eq.${currentUser.id}`
+      }, (payload) => {
+        const newMessage: Message = {
+          id: payload.new.id,
+          senderId: payload.new.sender_id,
+          recipientId: payload.new.recipient_id,
+          text: payload.new.text,
+          image: payload.new.image,
+          reaction: payload.new.reaction,
+          read: payload.new.read,
+          created_at: payload.new.created_at
+        };
+        setMessages(prev => {
+          if (prev.some(m => m.id === newMessage.id)) return prev;
+          return [...prev, newMessage];
+        });
+
+        if (soundEnabled && payload.new.sender_id !== currentUser.id) {
+          try {
+            const audio = new Audio('/notification.mp3');
+            audio.play().catch(() => {});
+          } catch (e) {}
+        }
+      })
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'messages',
+        filter: `recipient_id=eq.${currentUser.id}`
+      }, (payload) => {
+        setMessages(prev => prev.map(m => m.id === payload.new.id ? { ...m, read: payload.new.read, reaction: payload.new.reaction } : m));
+      })
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [currentUser.id]);
+
+  useEffect(() => {
     if (initialContact) {
       setSelectedContact(initialContact);
       if (initialMessage) {
-        setMessages(prev => {
-          const messageExists = prev.some(m => m.text === initialMessage && m.recipientId === initialContact.id);
-          if (messageExists) return prev;
-          return [
-            ...prev,
-            {
-              id: `${Date.now()}-${Math.random()}`,
-              senderId: currentUser.id,
-              sender: currentUser,
-              text: initialMessage,
-              recipientId: initialContact.id
-            }
-          ];
-        });
+        // Only send if not already sent recently (to avoid duplicates on remount)
+        const checkAndSend = async () => {
+          const { data } = await supabase
+            .from('messages')
+            .select('id')
+            .eq('sender_id', currentUser.id)
+            .eq('recipient_id', initialContact.id)
+            .eq('text', initialMessage)
+            .limit(1);
+          
+          if (!data || data.length === 0) {
+            await sendMessage(initialMessage);
+          }
+        };
+        checkAndSend();
       }
       if (onClearInitialContact) {
         onClearInitialContact();
       }
     }
-  }, [initialContact, initialMessage, onClearInitialContact, currentUser]);
+  }, [initialContact, initialMessage, onClearInitialContact, currentUser.id]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (selectedContact) {
-      setMessages(prev => {
-        let changed = false;
-        const next = prev.map(m => {
-          if (m.senderId === selectedContact.id && !m.read) {
-            changed = true;
-            return { ...m, read: true };
-          }
-          return m;
-        });
-        return changed ? next : prev;
-      });
+      // Mark messages as read
+      const markAsRead = async () => {
+        const unreadIds = messages
+          .filter(m => m.senderId === selectedContact.id && !m.read)
+          .map(m => m.id);
+        
+        if (unreadIds.length > 0) {
+          await supabase
+            .from('messages')
+            .update({ read: true })
+            .in('id', unreadIds);
+          
+          setMessages(prev => prev.map(m => unreadIds.includes(m.id) ? { ...m, read: true } : m));
+        }
+      };
+      markAsRead();
     }
   }, [selectedContact, messages.length]);
 
@@ -117,13 +200,27 @@ export function Chat({
     if (pressTimer.current) clearTimeout(pressTimer.current);
   };
 
-  const deleteMessage = (id: string) => {
-    setMessages(messages.filter(m => m.id !== id));
+  const deleteMessage = async (id: string) => {
+    const { error } = await supabase
+      .from('messages')
+      .delete()
+      .eq('id', id);
+    
+    if (!error) {
+      setMessages(messages.filter(m => m.id !== id));
+    }
     setActionMenu(null);
   };
 
-  const reactToMessage = (id: string, emoji: string) => {
-    setMessages(messages.map(m => m.id === id ? { ...m, reaction: emoji } : m));
+  const reactToMessage = async (id: string, emoji: string) => {
+    const { error } = await supabase
+      .from('messages')
+      .update({ reaction: emoji })
+      .eq('id', id);
+
+    if (!error) {
+      setMessages(messages.map(m => m.id === id ? { ...m, reaction: emoji } : m));
+    }
     setActionMenu(null);
   };
 
@@ -138,44 +235,47 @@ export function Chat({
     People: ['😺', '😸', '😹', '😻', '😼', '😽', '🙀', '😿', '😾', '🤲', '👐', '🙌', '👏', '🤝', '👍', '👎', '👊', '✊', '🤛', '🤜', '🤞', '✌️', '🤟', '🤘', '👌', '🤏', '👈', '👉', '👆', '👇', '☝️', '✋', '🤚', '🖐️', '🖖', '👋', '🤙', '💪', '🖕', '✍️', '🙏', '🫵', '🦶', '🦵', '🦿', '💄', '💋', '👄', '🦷', '👅', '👂', '🦻', '👃', '👣', '👁️', '👀', '🧠', '🗣️', '👤', '👥', '🫂', '👶', '👧', '🧒', '👦', '👩', '🧑', '👨', '👩‍🦱', '🧑‍🦱', '👨‍🦱', '👩‍🦰', '🧑‍🦰', '👨‍🦰', '👱‍♀️', '👱', '👱‍♂️', '👩‍🦳', '🧑‍🦳', '👨‍🦳', '👩‍🦲', '🧑‍🦲', '👨‍🦲', '🧔', '👵', '🧓', '👴', '👲', '👩‍⚕️', '🧑‍⚕️', '👨‍⚕️', '👩‍🎓', '🧑‍🎓', '👨‍🎓', '👩‍🏫', '🧑‍🏫', '👨‍🏫', '👩‍⚖️', '🧑‍⚖️', '👨‍⚖️', '👩‍🌾', '🧑‍🌾', '👨‍🌾', '👩‍🍳', '🧑‍🍳', '👨‍🍳', '👩‍🔧', '🧑‍🔧', '👨‍🔧', '👩‍🏭', '🧑‍🏭', '👨‍🏭', '👩‍💼', '🧑‍💼', '👨‍💼', '👩‍🔬', '🧑‍🔬', '👨‍🔬', '👩‍💻', '🧑‍💻', '👨‍💻', '👩‍🎤', '🧑‍🎤', '👨‍🎤', '👩‍🎨', '🧑‍🎨', '👨‍🎨', '👩‍✈️', '🧑‍✈️', '👨‍✈️', '👩‍🚀', '🧑‍🚀', '👨‍🚀', '👩‍🚒', '🧑‍🚒', '👨‍🚒', '👮‍♀️', '👮', '👮‍♂️', '🕵️‍♀️', '🕵️', '🕵️‍♂️', '💂‍♀️', '💂', '💂‍♂️', '🥷', '👷‍♀️', '👷', '👷‍♂️', '🤴', '👸', '👳‍♀️', '👳', '👳‍♂️', '🧕', '🤵‍♀️', '🤵', '🤵‍♂️', '👰‍♀️', '👰', '👰‍♂️', '🤰', '🤱', '🎅', '🤶', '🧑‍🎄', '🦸‍♀️', '🦸', '🦸‍♂️', '🦹‍♀️', '🦹', '🦹‍♂️', '🧙‍♀️', '🧙', '🧙‍♂️', '🧝‍♀️', '🧝', '🧝‍♂️', '🧛‍♀️', '🧛', '🧛‍♂️', '🧜‍♀️', '🧜', '🧜‍♂️', '🧚‍♀️', '🧚', '🧚‍♂️', '👼', '🙇‍♀️', '🙇', '🙇‍♂️', '💁‍♀️', '💁', '💁‍♂️', '🙅‍♀️', '🙅', '🙅‍♂️', '🙆‍♀️', '🙆', '🙆‍♂️', '🙋‍♀️', '🙋', '🙋‍♂️', '🧏‍♀️', '🧏', '🧏‍♂️', '🤦‍♀️', '🤦', '🤦‍♂️', '🤷‍♀️', '🤷', '🤷‍♂️', '🙎‍♀️', '🙎', '🙎‍♂️', '🙍‍♀️', '🙍', '🙍‍♂️', '💇‍♀️', '💇', '💇‍♂️', '💆‍♀️', '💆', '💆‍♂️', '🧖‍♀️', '🧖', '🧖‍♂️', '💅', '🤳', '💃', '🕺', '👯‍♀️', '👯', '👯‍♂️', '🕴️', '👩‍🦽', '🧑‍🦽', '👨‍🦽', '👩‍🦼', '🧑‍🦼', '👨‍🦼', '🚶‍♀️', '🚶', '🚶‍♂️', '👩‍🦯', '🧑‍🦯', '👨‍🦯', '🧎‍♀️', '🧎', '🧎‍♂️', '🏃‍♀️', '🏃', '🏃‍♂️'],
   };
 
-  const sendMessage = (text: string, image?: string) => {
+  const sendMessage = async (text: string, image?: string) => {
     if (!text.trim() && !image) return;
     if (editingMessageId) {
-      setMessages(messages.map(m => m.id === editingMessageId ? {...m, text} : m));
+      const { error } = await supabase
+        .from('messages')
+        .update({ text })
+        .eq('id', editingMessageId);
+      
+      if (!error) {
+        setMessages(messages.map(m => m.id === editingMessageId ? {...m, text} : m));
+      }
       setEditingMessageId(null);
     } else {
-      const newMessageId = `${Date.now()}-${Math.random()}`;
-      setMessages([...messages, { 
-        id: newMessageId, 
-        senderId: currentUser.id, 
-        sender: currentUser, 
-        text, 
-        image, 
-        recipientId: selectedContact?.id,
-        read: false
-      }]);
+      const recipientId = selectedContact?.id || 'support';
+      const newMessage = {
+        sender_id: currentUser.id,
+        recipient_id: recipientId,
+        text,
+        image,
+        read: false,
+        reaction: null
+      };
 
-      if (selectedContact?.id === 'support') {
-        setTimeout(() => {
-          setMessages(prev => {
-            const markedRead = prev.map(m => m.id === newMessageId ? { ...m, read: true } : m);
-            const replyId = `${Date.now()}-${Math.random()}`;
-            return [...markedRead, {
-              id: replyId,
-              senderId: 'support',
-              sender: SUPPORT_USER,
-              text: 'I received your message!',
-              recipientId: currentUser.id,
-              read: true
-            }];
-          });
-          if (soundEnabled) {
-            try {
-              const audio = new Audio('/notification.mp3');
-              audio.play().catch(() => {});
-            } catch (e) {}
-          }
-        }, 3000);
+      const { data, error } = await supabase
+        .from('messages')
+        .insert(newMessage)
+        .select()
+        .single();
+
+      if (data && !error) {
+        const mappedMessage: Message = {
+          id: data.id,
+          senderId: data.sender_id,
+          recipientId: data.recipient_id,
+          text: data.text,
+          image: data.image,
+          reaction: data.reaction,
+          read: data.read,
+          created_at: data.created_at
+        };
+        setMessages([...messages, mappedMessage]);
       }
     }
     setInput('');
@@ -239,28 +339,31 @@ export function Chat({
         <>
           {/* Active Chat Conversation Area */}
           <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50/50">
-            {filteredMessages.map(m => (
-              <div key={m.id} className={`flex items-end space-x-2 ${m.senderId === currentUser.id ? 'justify-end' : ''}`}>
-                {m.senderId !== currentUser.id && (
-                  <img src={m.sender.avatar} onClick={() => setSelectedUser(m.sender)} className="w-8 h-8 rounded-full cursor-pointer object-cover border border-gray-100 hover:scale-105 transition-transform duration-150" />
-                )}
-                <div 
-                  className={`p-3 max-w-[75%] rounded-2xl relative shadow-sm transition-colors duration-300 border-2 ${m.senderId === currentUser.id ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-white text-gray-800 rounded-bl-none'} ${m.read ? 'border-green-500' : 'border-red-500'}`}
-                  onMouseDown={(e) => startPress(e, m.id)}
-                  onMouseUp={endPress}
-                  onTouchStart={(e) => startPress(e, m.id)}
-                  onTouchEnd={endPress}
-                >
-                  {m.image && <img src={m.image} className="max-w-full rounded-lg mb-1.5 object-cover" />}
-                  <p className="text-sm leading-relaxed whitespace-pre-line">{m.text}</p>
-                  {m.reaction && (
-                    <span className="absolute -bottom-2 -right-1 bg-white border border-gray-100 shadow-sm rounded-full px-1.5 py-0.5 text-xs">
-                      {m.reaction}
-                    </span>
+            {filteredMessages.map(m => {
+              const sender = m.senderId === currentUser.id ? currentUser : (users.find(u => u.id === m.senderId) || (m.senderId === 'support' ? SUPPORT_USER : { id: m.senderId, name: 'User', avatar: `https://api.dicebear.com/7.x/adventurer/svg?seed=${m.senderId}`, bio: '' }));
+              return (
+                <div key={m.id} className={`flex items-end space-x-2 ${m.senderId === currentUser.id ? 'justify-end' : ''}`}>
+                  {m.senderId !== currentUser.id && (
+                    <img src={sender.avatar} onClick={() => setSelectedUser(sender)} className="w-8 h-8 rounded-full cursor-pointer object-cover border border-gray-100 hover:scale-105 transition-transform duration-150" />
                   )}
+                  <div 
+                    className={`p-3 max-w-[75%] rounded-2xl relative shadow-sm transition-colors duration-300 border-2 ${m.senderId === currentUser.id ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-white text-gray-800 rounded-bl-none'} ${m.read ? 'border-green-500' : 'border-red-500'}`}
+                    onMouseDown={(e) => startPress(e, m.id)}
+                    onMouseUp={endPress}
+                    onTouchStart={(e) => startPress(e, m.id)}
+                    onTouchEnd={endPress}
+                  >
+                    {m.image && <img src={m.image} className="max-w-full rounded-lg mb-1.5 object-cover" />}
+                    <p className="text-sm leading-relaxed whitespace-pre-line">{m.text}</p>
+                    {m.reaction && (
+                      <span className="absolute -bottom-2 -right-1 bg-white border border-gray-100 shadow-sm rounded-full px-1.5 py-0.5 text-xs">
+                        {m.reaction}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {actionMenu && (
